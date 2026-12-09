@@ -1,0 +1,3 @@
+histogram_mode,completed,dropped,throughput_rps,queue_p50_us,queue_p99_us,service_p50_us,service_p99_us,total_p50_us,total_p99_us,corrected_p99_us,max_queue_depth
+per_worker,600,0,150.010869,36.784,489.856,4982.78,10268.7,5023.74,11300.9,11751.4,1
+shared,600,0,150.0435885,40.784,489.6,5052.42,11022.3,5109.76,11104.3,11210.8,1

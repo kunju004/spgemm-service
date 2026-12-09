@@ -1,0 +1,5 @@
+policy,throughput_rps,completed,dropped,queue_p99_us,service_p99_us,total_p50_us,total_p99_us,corrected_p99_us,breach_high_pct,breach_normal_pct,max_queue_depth
+fcfs,1734.983094,3489,0,48250.9,6195.2,11268.1,49725.4,49889.3,0,0,96
+sjf,1733.853127,3489,0,62832.6,6612.99,1869.31,68255.7,68255.7,0,0,40
+priority,1737.453062,3489,0,84574.2,6526.98,9932.8,85229.6,85295.1,0,0,131
+work_stealing,1727.600522,3489,0,70680.6,7342.08,14069.8,71794.7,71860.2,0,0,75

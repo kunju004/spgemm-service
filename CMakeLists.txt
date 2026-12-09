@@ -27,6 +27,12 @@ endif()
 # ---- core library --------------------------------------------------------------
 add_library(spgemm STATIC
   src/csr.cpp
+  src/histogram.cpp
+  src/parallel.cpp
+  src/pipeline.cpp
+  src/loadgen.cpp
+  src/kernel.cpp
+  src/queue.cpp
   src/mtx_io.cpp
   src/gustavson.cpp
   src/stats.cpp
@@ -56,6 +62,30 @@ if(SPGEMM_BUILD_APPS)
   add_executable(bench_stage1 apps/bench_stage1.cpp)
   target_link_libraries(bench_stage1 PRIVATE spgemm)
   target_compile_options(bench_stage1 PRIVATE -Wall -Wextra -Wpedantic)
+
+  add_executable(spgemm_bench apps/bench.cpp)
+  target_link_libraries(spgemm_bench PRIVATE spgemm)
+  target_compile_options(spgemm_bench PRIVATE -Wall -Wextra -Wpedantic)
+
+  # Stage 8 baseline: ratio against Eigen's sparse product on identical inputs
+  # and hardware.  Optional - if Eigen is not installed the baseline is simply
+  # reported as not measured, never estimated.
+  find_package(Eigen3 3.3 QUIET NO_MODULE)
+  if(NOT Eigen3_FOUND AND EXISTS /usr/include/eigen3/Eigen/Sparse)
+    add_library(eigen_fallback INTERFACE)
+    target_include_directories(eigen_fallback INTERFACE /usr/include/eigen3)
+    set(SPGEMM_EIGEN_TARGET eigen_fallback)
+  elseif(Eigen3_FOUND)
+    set(SPGEMM_EIGEN_TARGET Eigen3::Eigen)
+  endif()
+  if(SPGEMM_EIGEN_TARGET)
+    add_executable(bench_eigen apps/bench_eigen.cpp)
+    target_link_libraries(bench_eigen PRIVATE spgemm ${SPGEMM_EIGEN_TARGET})
+    target_compile_options(bench_eigen PRIVATE -Wall -Wextra)
+    message(STATUS "Eigen baseline: enabled")
+  else()
+    message(STATUS "Eigen baseline: DISABLED (Eigen3 not found)")
+  endif()
 endif()
 
 # ---- tests ---------------------------------------------------------------------------
@@ -74,7 +104,11 @@ if(SPGEMM_BUILD_TESTS)
     tests/test_mtx_io.cpp
     tests/test_gustavson.cpp
     tests/test_stats.cpp
-    tests/test_scipy_reference.cpp)
+    tests/test_scipy_reference.cpp
+    tests/test_histogram.cpp
+    tests/test_kernel_variants.cpp
+    tests/test_parallel.cpp
+    tests/test_pipeline.cpp)
   target_link_libraries(spgemm_tests PRIVATE spgemm GTest::gtest_main)
   target_compile_definitions(spgemm_tests PRIVATE
     SPGEMM_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")

@@ -102,3 +102,10 @@ std::uint64_t peak_rss_bytes() {
 }
 
 }  // namespace spgemm
+
+namespace spgemm {
+std::uint64_t ns_since(std::chrono::steady_clock::time_point t0) noexcept {
+  const auto d = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
+  return d < 0 ? 0 : static_cast<std::uint64_t>(d);
+}
+}  // namespace spgemm
