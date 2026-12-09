@@ -1,0 +1,9 @@
+name,a,b,c,exact
+uniform_int,uniform_int_A.mtx,uniform_int_B.mtx,uniform_int_C.mtx,1
+powerlaw_int,powerlaw_int_A.mtx,powerlaw_int_B.mtx,powerlaw_int_C.mtx,1
+rect_int,rect_int_A.mtx,rect_int_B.mtx,rect_int_C.mtx,1
+cancel_int,cancel_int_A.mtx,cancel_int_B.mtx,cancel_int_C.mtx,1
+real_uniform,real_uniform_A.mtx,real_uniform_B.mtx,real_uniform_C.mtx,0
+karate_AA,../../data/graphs/karate_club.mtx,../../data/graphs/karate_club.mtx,karate_AA_C.mtx,1
+lesmis_AA,../../data/graphs/les_miserables.mtx,../../data/graphs/les_miserables.mtx,lesmis_AA_C.mtx,1
+davis_AA,../../data/graphs/davis_southern_women.mtx,../../data/graphs/davis_southern_women.mtx,davis_AA_C.mtx,1
