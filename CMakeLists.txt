@@ -63,6 +63,10 @@ if(SPGEMM_BUILD_APPS)
   target_link_libraries(bench_stage1 PRIVATE spgemm)
   target_compile_options(bench_stage1 PRIVATE -Wall -Wextra -Wpedantic)
 
+  add_executable(bench_concurrency apps/bench_concurrency.cpp)
+  target_link_libraries(bench_concurrency PRIVATE spgemm)
+  target_compile_options(bench_concurrency PRIVATE -Wall -Wextra -Wpedantic)
+
   add_executable(spgemm_bench apps/bench.cpp)
   target_link_libraries(spgemm_bench PRIVATE spgemm)
   target_compile_options(spgemm_bench PRIVATE -Wall -Wextra -Wpedantic)

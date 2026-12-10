@@ -88,6 +88,17 @@ before any queueing exists.
 Full method and caveats: [`docs/stage1_notes.md`](docs/stage1_notes.md),
 [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md).
 
+## Concurrency experiments
+
+Two mechanisms measured rather than asserted — see
+[`docs/CONCURRENCY_EXPERIMENTS.md`](docs/CONCURRENCY_EXPERIMENTS.md):
+
+* **The stealing deque's single-word CAS.** The obvious two-atomic version hands
+  the same item to an owner and a thief: 108 duplicate claims, first failure at
+  round 2,026. The packed version is clean over 200,000 rounds.
+* **False sharing.** Per-worker counters on their own cache line vs packed
+  adjacent: **7.93× faster**, CIs disjoint, with no logical contention at all.
+
 ## Caveats (Stage 1)
 
 * Single-threaded, one request at a time: this is **service time**, not latency
