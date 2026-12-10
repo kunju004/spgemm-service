@@ -76,16 +76,22 @@ def main():
     # --- cache blocking: measured optimum vs the model's cache assumption ------
     bl = load("results/stage5/blocking.json")
     if bl:
+        sig = bl.get("gain_is_significant", False)
+        measured = round(bl["best_gain_vs_unblocked_pct"], 2) if sig else 0.0
         out["measured"]["blocking"] = {
-            "best_width": bl["best_width"],
-            "gain_vs_unblocked_pct": round(bl["best_gain_vs_unblocked_pct"], 2),
+            "best_blocked_width": bl.get("best_blocked_width"),
+            "raw_gain_vs_unblocked_pct": round(bl["best_gain_vs_unblocked_pct"], 2),
+            "blocking_path_overhead_pct": round(bl.get("blocking_path_overhead_pct", 0.0), 2),
+            "gain_is_significant": sig,
             "b_cols": bl["config"]["b_cols"],
         }
         out["deltas"].append({
             "quantity": "benefit of bounding the B-row/accumulator working set",
             "predicted_pct": PREDICTED["combined"]["gain_pct"],
-            "measured_pct": round(bl["best_gain_vs_unblocked_pct"], 2),
-            "delta_pct_points": round(bl["best_gain_vs_unblocked_pct"] - PREDICTED["combined"]["gain_pct"], 2),
+            "measured_pct": measured,
+            "delta_pct_points": round(measured - PREDICTED["combined"]["gain_pct"], 2),
+            "measured_note": ("significant" if sig else
+                              "NOT significant: the 95% CIs of the blocked and unblocked medians overlap, so the measured benefit is recorded as 0"),
             "caveat": "simulator modeled a shared B-row cache with a serialized DRAM service; "
                       "a real single-threaded core has neither",
         })

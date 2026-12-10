@@ -298,7 +298,7 @@ int cmd_loadcurve(const Args& a) {
       rates.push_back(std::atof(s.substr(i, j2 - i).c_str()));
     }
   } else {
-    rates = {25, 50, 100, 200, 400, 800, 1600, 3200};
+    rates = {100, 400, 1600, 6400, 12800, 25600, 51200};
   }
   std::vector<Arrival> arrivals = {Arrival::kConstant, Arrival::kPoisson, Arrival::kBursty};
   if (a.kv.count("arrival")) {
@@ -369,9 +369,12 @@ int cmd_loadcurve(const Args& a) {
     knee[arrival_name(arr)] = best;
     knee_tput[arrival_name(arr)] = best_t;
   }
-  for (const auto& k : knee)
-    std::printf("knee[%s]: offered <= %.0f rps (achieved %.1f rps) keeps p99 within 2x of the lightest load\n",
-                k.first.c_str(), k.second, knee_tput[k.first]);
+  const double top_rate = *std::max_element(rates.begin(), rates.end());
+  for (const auto& k : knee) {
+    const bool unfound = k.second >= top_rate;
+    std::printf("knee[%s]: offered <= %.0f rps (achieved %.1f rps)%s\n", k.first.c_str(), k.second,
+                knee_tput[k.first], unfound ? "  -- EQUALS THE TOP OF THE SWEEP: knee not located, raise --rates" : "");
+  }
 
   auto f = open_out(a.str("json", "results/stage3/loadcurve.json"));
   Json j(f);
@@ -380,8 +383,14 @@ int cmd_loadcurve(const Args& a) {
   j.key("config").obj().kv("threads", threads).kv("seconds_per_point", seconds).kv("queue_capacity", cap)
       .kv("workload", p.name).kv("products_per_request", work).kv("slo_ms", slo_ms)
       .kv("knee_rule", "highest offered rate with zero drops and p99 <= 2x the p99 at the lightest load").close_obj();
+  const double top_rate2 = *std::max_element(rates.begin(), rates.end());
   j.key("knee").obj();
-  for (const auto& k : knee) j.key(k.first).obj().kv("offered_rps", k.second).kv("achieved_rps", knee_tput[k.first]).close_obj();
+  for (const auto& k : knee)
+    j.key(k.first).obj().kv("offered_rps", k.second).kv("achieved_rps", knee_tput[k.first])
+        .kv("located", k.second < top_rate2)
+        .kv("note", k.second < top_rate2 ? "knee found inside the swept range"
+                                         : "knee equals the highest rate swept: not located, raise --rates")
+        .close_obj();
   j.close_obj();
   j.key("points").arr();
   for (const Row& r : rows) {
@@ -541,10 +550,33 @@ int cmd_blocking(const Args& a) {
                 w, static_cast<double>(rows.back().acc_bytes) / 1024.0, s.median / 1e6, s.lo / 1e6, s.hi / 1e6,
                 rows.back().gflops);
   }
-  const Row* best = &rows[0];
-  for (const Row& r : rows) if (r.t.median < best->t.median) best = &r;
-  std::printf("best measured width: %d (%.2f ms, %+.1f%% vs unblocked)\n", best->w, best->t.median / 1e6,
-              100.0 * (rows[0].t.median - best->t.median) / rows[0].t.median);
+  // A width >= B.cols collapses to a SINGLE panel, so it computes the same
+  // products as unblocked - but it still runs the blocked code path, which resets
+  // one cursor per A-nonzero on every output row.  The gap between width 0 and a
+  // single-panel width is therefore the fixed OVERHEAD of the blocking machinery,
+  // not noise, and blocking only pays when the locality it buys exceeds it.
+  const Row* best = nullptr;
+  double single_panel_ms = rows[0].t.median;  // best single-panel time, if any width collapses
+  for (const Row& r : rows) {
+    const bool effectively_unblocked = r.w == 0 || r.w >= p.B.cols;
+    if (effectively_unblocked) {
+      if (r.w > 0) single_panel_ms = std::min(single_panel_ms, r.t.median);
+    } else if (!best || r.t.median < best->t.median) {
+      best = &r;
+    }
+  }
+  const double unblocked = rows[0].t.median;
+  const double overhead_pct = 100.0 * (single_panel_ms - unblocked) / unblocked;
+  const double gain_pct = best ? 100.0 * (unblocked - best->t.median) / unblocked : 0.0;
+  // Significant only if the confidence intervals do not overlap: a median that
+  // beats another by less than the spread of either is not a result.
+  const bool significant = best && best->t.hi < rows[0].t.lo;
+  std::printf("unblocked %.2f ms; single-panel (same products, blocked code path) %.2f ms = %+.1f%% fixed overhead\n",
+              unblocked / 1e6, single_panel_ms / 1e6, overhead_pct);
+  if (best)
+    std::printf("best genuinely-blocked width: %d (%.2f ms, %+.1f%% vs unblocked) -> %s\n", best->w,
+                best->t.median / 1e6, gain_pct,
+                significant ? "SIGNIFICANT (95%% CIs disjoint)" : "NOT significant (95%% CIs overlap)");
 
   auto f = open_out(a.str("json", "results/stage5/blocking.json"));
   Json j(f);
@@ -553,10 +585,19 @@ int cmd_blocking(const Args& a) {
   j.key("config").obj().kv("workload", p.name).kv("accumulator", accumulator_name(acc)).kv("trials", trials)
       .kv("b_cols", p.B.cols).kv("products", prod)
       .kv("note", "0 = unblocked; the result is compared against the unblocked product at every width").close_obj();
-  j.kv("best_width", best->w).kv("best_gain_vs_unblocked_pct", 100.0 * (rows[0].t.median - best->t.median) / rows[0].t.median);
+  j.kv("unblocked_ms", unblocked / 1e6);
+  j.kv("blocking_path_overhead_pct", overhead_pct);
+  j.kv("blocking_path_overhead_definition",
+       "single-panel width (>= B.cols) vs width 0: same products, but the blocked code path resets one cursor per "
+       "A-nonzero per output row; this fixed cost is what any locality gain must first repay");
+  j.kv("significance_rule", "95% bootstrap CIs of the two medians must be disjoint");
+  j.kv("best_blocked_width", best ? best->w : 0);
+  j.kv("best_gain_vs_unblocked_pct", gain_pct);
+  j.kv("gain_is_significant", significant);
   j.key("points").arr();
   for (const Row& r : rows) {
-    j.obj().kv("block_cols", r.w).kv("accumulator_bytes", r.acc_bytes).kv("gflops", r.gflops);
+    j.obj().kv("block_cols", r.w).kv("accumulator_bytes", r.acc_bytes).kv("gflops", r.gflops)
+        .kv("effectively_unblocked", r.w == 0 || r.w >= p.B.cols);
     write_stat(j, "time", r.t);
     j.close_obj();
   }

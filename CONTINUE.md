@@ -2,10 +2,15 @@
 
 ## State
 
-All 8 stages are **written and compiling**; 52 tests pass (gcc, clang `-Werror`,
-ASan+UBSan). What is incomplete is only the *benchmark output* in `results/`:
-the suite was still running when the session ended, and every number in it came
-from a shared 2-core container, which is the wrong machine for scaling data.
+All 8 stages are written, compiling and **fully run**; 52 tests pass (gcc,
+clang `-Werror`, ASan+UBSan). `results/` is complete and `docs/RESULTS.md` is
+written from the real numbers.
+
+**Read docs/RESULTS.md section 0 first.** Measured on the container: the same
+comparison repeated as four independent runs ranged over 10.2 percentage points
+and flipped sign, while each run's own bootstrap CI said "significant". Nothing
+below ~10% is resolvable on that hardware. That is why several results are
+marked inconclusive rather than reported as gains.
 
 | stage | code | tests | results/ |
 |---|---|---|---|
@@ -14,9 +19,9 @@ from a shared 2-core container, which is the wrong machine for scaling data.
 | 3 load curve, knee | done | done | complete |
 | 4 accumulators | done | done | complete |
 | 5 blocking | done | done | complete |
-| 6 scaling + queue policies | done | done | scaling done; policies may be partial |
-| 7 memory | done | done | rerun |
-| 8 Eigen baseline + model compare | done | n/a | rerun |
+| 6 scaling + queue policies | done | done | scaling complete; **policies inconclusive by design error** |
+| 7 memory | done | done | complete |
+| 8 Eigen baseline + model compare | done | n/a | complete |
 
 ## First thing to run
 
@@ -33,16 +38,31 @@ Needs `python3 -m pip install numpy scipy` once (for the reference set) and
 `libeigen3-dev` / `brew install eigen` for the Stage 8 baseline. Without Eigen
 the baseline is reported as *not measured* rather than estimated.
 
-## Known gaps, deliberately left visible
+## What survived the container, and what did not
 
-1. **Thread scaling above 2 is oversubscribed** on the container. Points are
-   flagged `oversubscribed: true` in the JSON. Rerun on real hardware.
-2. **No cache miss rates.** `perf` was unavailable. The code is ready; wrap the
-   blocking sweep: `perf stat -e cache-misses,LLC-load-misses ./build/spgemm_bench blocking ...`
-3. **`effective_gbps` is compulsory traffic**, not measured traffic (B rows are
-   re-read). Replace with perf counters when available.
-4. `docs/RESULTS.md` has the prose write-up; its numbers need refreshing from a
-   clean run.
+**Clear wins** (large enough to beat the noise floor):
+* 2.22x / 5.21x faster than Eigen 3.4 on digits and powerlaw_20k, results verified equal
+* arena allocation: -24.6%, disjoint CIs -- but allocations/request did NOT drop
+  (3.0 either way), so the stated mechanism is wrong and needs cache counters
+* work-stealing beats a static row split by 9.6% at 2 threads, imbalance 1.00 vs 1.25
+
+**Inconclusive, needs quiet hardware:**
+* cache blocking (+5.3% and +2.5%, both inside the noise bar)
+* heavy-first vs the simulator's 8.20% prediction (measured 3.8-4.9%, delta
+  inside the bar; the structural argument in RESULTS.md section 9 is firmer than
+  the arithmetic)
+* shared vs per-worker histogram (service time is 5 ms; the instrumentation is
+  nanoseconds and cannot show up)
+
+**Known broken:** the Stage 6 *request*-scheduling experiment offered only 85% of
+capacity against a 500 ms SLO, so nothing queued, nothing dropped, and all four
+policies tied at 0% breach. Rerun at or past the knee with an SLO near the
+observed p99.
+
+**Still unmeasured:** cache miss rates (`perf` unavailable; macOS needs
+`xcrun xctrace record --template 'CPU Counters'`, and Apple Silicon's counter set
+may not give a per-level breakdown -- if so, say so rather than deriving one).
+Thread scaling above 2 is oversubscribed and flagged in the JSON.
 
 ## Next prompt to paste
 
@@ -50,15 +70,21 @@ the baseline is reported as *not measured* rather than estimated.
 > measured counterpart to my SpGEMM Studio and QoSense simulators). All 8 stages
 > are implemented and 52 tests pass; read CONTINUE.md and docs/RESULTS.md first.
 >
-> The benchmark results in results/ came from a shared 2-core container and are
-> incomplete past Stage 6. On this machine I want you to:
+> The results in results/ came from a shared 2-core container whose run-to-run
+> variance is +/-10 percentage points (RESULTS.md section 0), so most of the
+> small effects are unresolved. On this machine:
 > 1. Build, run ctest, confirm 52/52.
-> 2. Run tools/run_all.sh and regenerate every results file.
-> 3. Rewrite docs/RESULTS.md from the new numbers — including the
->    measured-vs-simulated deltas in results/stage8/model_vs_measured.json, and
->    the cases where we lose to Eigen.
-> 4. Add perf cache-miss collection to the Stage 5 blocking sweep if perf works
->    here, and record L1/L2/LLC miss rates against block width.
+> 2. Add an outer repeat loop to the benchmarks: report between-run spread across
+>    N independent runs, not just the within-run bootstrap CI. This is the most
+>    important change -- every inconclusive result depends on it.
+> 3. Run tools/run_all.sh and regenerate everything.
+> 4. Fix the Stage 6 request-scheduling experiment: offer load at or past the
+>    measured knee and set the SLO near the observed p99, so the four queue
+>    policies can actually differentiate.
+> 5. Collect cache counters for Stage 5 and Stage 7 to confirm or kill the cache
+>    explanations for the arena win and the blocking non-result.
+> 6. Rewrite docs/RESULTS.md from the new numbers, keeping the negative and
+>    inconclusive results as prominent as the wins.
 >
 > Hard rules still apply: correctness gate before any optimization; measured,
 > never estimated; warm-up discarded, >=30 trials, median + 95% CI, machine
